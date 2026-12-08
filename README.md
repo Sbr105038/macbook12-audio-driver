@@ -11,6 +11,16 @@ routing on top.
 
 Based on davidjo's [snd_hda_macbookpro](https://github.com/davidjo/snd_hda_macbookpro).
 
+## Verified Early 2016 setup on Zorin OS 18
+
+This fork adds a playback path for **MacBook9,1 (12-inch Retina, Early 2016,
+CS4208 subsystem `106b:6500`)**. On Zorin OS 18 Pro with
+`6.14.0-33-generic`, internal speakers and wired headphones both played stereo,
+and plugging and unplugging the jack automatically switched the sound and the
+output label in Sound Settings.
+
+[Installation and rollback for the verified MacBook9,1 setup](docs/macbook91-zorin18.md)
+
 ## What works
 
 - Internal speakers
@@ -70,7 +80,7 @@ DKMS rebuilds the module automatically whenever you install a new kernel, so
 audio keeps working across kernel updates.
 
 ```bash
-git clone https://github.com/leifliddy/macbook12-audio-driver.git
+git clone https://github.com/Sbr105038/macbook12-audio-driver.git
 cd macbook12-audio-driver
 sudo ./install.cirrus.driver.sh -i
 sudo reboot
@@ -95,7 +105,7 @@ sudo ./install.cirrus.driver.sh -u
 <summary>Manual build (fallback — does <b>not</b> survive kernel updates)</summary>
 
 ```bash
-git clone https://github.com/leifliddy/macbook12-audio-driver.git
+git clone https://github.com/Sbr105038/macbook12-audio-driver.git
 cd macbook12-audio-driver
 sudo ./install.cirrus.driver.sh
 sudo reboot

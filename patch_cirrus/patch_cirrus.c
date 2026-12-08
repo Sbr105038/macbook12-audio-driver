@@ -9,6 +9,7 @@
 #include <linux/slab.h>
 #include <linux/module.h>
 #include <linux/ctype.h>
+#include <linux/dmi.h>
 #include <sound/core.h>
 #include <sound/tlv.h>
 #include <sound/hda_codec.h>
@@ -47,6 +48,11 @@ struct cs_spec {
 	// till sometime after the first play
 	struct timespec64 first_play_time;
 	int playing;
+
+	/* MacBook9,1 playback routing, serialized by the HDA bus. */
+	unsigned int macbook91_stream_tag;
+	unsigned int macbook91_format;
+	int macbook91_headphone;
 };
 
 /* available models with CS420x */
@@ -526,6 +532,7 @@ static void cs420x_fixup_gpio_23(struct hda_codec *codec,
 }
 
 #include "patch_cirrus_a1534_setup.h"
+#include "patch_cirrus_a1534_macbook91.h"
 
 static const struct hda_fixup cs420x_fixups[] = {
 	[CS420X_MBP53] = {
@@ -799,6 +806,17 @@ static int patch_cs4208(struct hda_codec *codec)
 	snd_hda_pick_fixup(codec, cs4208_models, cs4208_fixup_tbl,
 			   cs4208_fixups);
 	snd_hda_apply_fixup(codec, HDA_FIXUP_ACT_PRE_PROBE);
+
+	if (codec->core.subsystem_id == 0x106b6500 &&
+	    dmi_match(DMI_PRODUCT_NAME, "MacBook9,1")) {
+		codec->patch_ops = macbook91_patch_ops;
+		spec->gen.pcm_playback_hook = NULL;
+		spec->macbook91_headphone = -1;
+		/* Keep the two amplifier supply GPIOs enabled across codec init. */
+		spec->gpio_mask = 0x37;
+		spec->gpio_dir = 0x31;
+		codec_info(codec, "MacBook9,1: four-channel CS4208 speaker route\n");
+	}
 
 	snd_hda_override_wcaps(codec, 0x18,
 			       get_wcaps(codec, 0x18) | AC_WCAP_STEREO);

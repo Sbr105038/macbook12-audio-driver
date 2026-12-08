@@ -226,6 +226,7 @@ else
   mv "$hda_dir/Makefile" "$hda_dir/Makefile.orig"
   mv "$hda_dir/patch_cirrus.c" "$hda_dir/patch_cirrus.c.orig"
   cp "$patch_dir/patch_cirrus.c" \
+    "$patch_dir/patch_cirrus_a1534_macbook91.h" \
     "$patch_dir/patch_cirrus_a1534_setup.h" \
     "$patch_dir/patch_cirrus_a1534_pcm.h" \
     "$hda_dir"
