@@ -1,0 +1,167 @@
+--- a/cs420x.c
++++ b/cs420x.c
+@@ -8,6 +8,7 @@
+ #include <linux/init.h>
+ #include <linux/slab.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <sound/core.h>
+ #include <linux/pci.h>
+ #include <sound/tlv.h>
+@@ -27,6 +28,10 @@
+ 	unsigned int gpio_eapd_speaker; /* EAPD GPIO bit for speakers */
+ 
+ 	hda_nid_t vendor_nid;
++	bool macbook91;
++	unsigned int macbook91_stream_tag;
++	unsigned int macbook91_format;
++	int macbook91_headphone;
+ 
+ 	/* for MBP SPDIF control */
+ 	int (*spdif_sw_put)(struct snd_kcontrol *kcontrol,
+@@ -288,7 +293,8 @@
+ 	err = snd_hda_gen_build_controls(codec);
+ 	if (err < 0)
+ 		return err;
+-	snd_hda_apply_fixup(codec, HDA_FIXUP_ACT_BUILD);
++	if (!((struct cs_spec *)codec->spec)->macbook91)
++		snd_hda_apply_fixup(codec, HDA_FIXUP_ACT_BUILD);
+ 	return 0;
+ }
+ 
+@@ -707,6 +713,9 @@
+ 	snd_hda_override_amp_caps(codec, adc, HDA_INPUT, caps);
+ }
+ 
++#include "patch_cirrus_a1534_setup.h"
++#include "patch_cirrus_a1534_macbook91.h"
++
+ static int cs4208_probe(struct hda_codec *codec)
+ {
+ 	struct cs_spec *spec = codec->spec;
+@@ -718,6 +727,16 @@
+ 	snd_hda_pick_fixup(codec, cs4208_models, cs4208_fixup_tbl,
+ 			   cs4208_fixups);
+ 	snd_hda_apply_fixup(codec, HDA_FIXUP_ACT_PRE_PROBE);
++
++	if (codec->core.subsystem_id == 0x106b6500) {
++		spec->macbook91 = true;
++		spec->macbook91_headphone = -1;
++		spec->gen.automute_hook = NULL;
++		setup_a1534(codec);
++		spec->gpio_mask = 0x37;
++		spec->gpio_dir = 0x31;
++		codec_info(codec, "MacBook9,1: four-channel CS4208 speaker route\n");
++	}
+ 
+ 	snd_hda_override_wcaps(codec, 0x18,
+ 			       get_wcaps(codec, 0x18) | AC_WCAP_STEREO);
+@@ -754,12 +773,34 @@
+ 	return err;
+ }
+ 
++static int cs_codec_build_pcms(struct hda_codec *codec)
++{
++	struct cs_spec *spec = codec->spec;
++
++	if (spec->macbook91)
++		return macbook91_build_pcms(codec);
++	return snd_hda_gen_build_pcms(codec);
++}
++
++static int cs_codec_init(struct hda_codec *codec)
++{
++	struct cs_spec *spec = codec->spec;
++
++	if (!spec->macbook91)
++		return cs_init(codec);
++	if (codec->core.dev.power.power_state.event != PM_EVENT_ON) {
++		setup_a1534(codec);
++		play_a1534(codec);
++	}
++	return macbook91_init(codec);
++}
++
+ static const struct hda_codec_ops cs_codec_ops = {
+ 	.probe = cs_codec_probe,
+ 	.remove = snd_hda_gen_remove,
+ 	.build_controls = cs_build_controls,
+-	.build_pcms = snd_hda_gen_build_pcms,
+-	.init = cs_init,
++	.build_pcms = cs_codec_build_pcms,
++	.init = cs_codec_init,
+ 	.unsol_event = snd_hda_jack_unsol_event,
+ 	.stream_pm = snd_hda_gen_stream_pm,
+ };
+--- a/patch_cirrus_a1534_setup.h
++++ b/patch_cirrus_a1534_setup.h
+@@ -1675,4 +1675,4 @@
+ 	return 0;
+ }
+ 
+-#include "patch_cirrus_a1534_pcm.h"
++
+--- a/patch_cirrus_a1534_macbook91.h
++++ b/patch_cirrus_a1534_macbook91.h
+@@ -118,17 +118,27 @@
+ 	struct hda_pcm_stream *playback;
+ 	int err;
+ 
+-	err = cs_4208_build_pcms_explicit(codec);
++	err = snd_hda_gen_build_pcms(codec);
+ 	if (err < 0)
+ 		return err;
++	if (!spec->gen.pcm_rec[0])
++		return -ENODEV;
+ 
+ 	playback = &spec->gen.pcm_rec[0]->stream[SNDRV_PCM_STREAM_PLAYBACK];
+-	playback->nid = MACBOOK91_SPEAKER_DAC;
+ 	/* Four 16-bit slots at 44.1 kHz are required by the TDM amplifiers. */
+-	playback->channels_min = 4;
+-	playback->ops.open = NULL;
+-	playback->ops.prepare = macbook91_playback_prepare;
+-	playback->ops.cleanup = macbook91_playback_cleanup;
++	*playback = (struct hda_pcm_stream) {
++		.substreams = 1,
++		.channels_min = 4,
++		.channels_max = 4,
++		.nid = MACBOOK91_SPEAKER_DAC,
++		.rates = SNDRV_PCM_RATE_44100,
++		.formats = SNDRV_PCM_FMTBIT_S16_LE,
++		.maxbps = 16,
++		.ops = {
++			.prepare = macbook91_playback_prepare,
++			.cleanup = macbook91_playback_cleanup,
++		},
++	};
+ 	spec->gen.pcm_capture_hook = macbook91_capture_hook;
+ 	return 0;
+ }
+@@ -153,27 +163,3 @@
+ 	return 0;
+ }
+ 
+-static int macbook91_resume(struct hda_codec *codec)
+-{
+-	int err;
+-
+-	if (codec->core.dev.power.power_state.event != PM_EVENT_ON) {
+-		setup_a1534(codec);
+-		play_a1534(codec);
+-	}
+-	err = macbook91_init(codec);
+-	if (err < 0)
+-		return err;
+-	snd_hda_regmap_sync(codec);
+-	return 0;
+-}
+-
+-static const struct hda_codec_ops macbook91_patch_ops = {
+-	.build_controls = cs_4208_build_controls_explicit,
+-	.build_pcms = macbook91_build_pcms,
+-	.init = macbook91_init,
+-	.free = snd_hda_gen_free,
+-	.unsol_event = snd_hda_jack_unsol_event,
+-	.stream_pm = snd_hda_gen_stream_pm,
+-	.resume = macbook91_resume,
+-};
